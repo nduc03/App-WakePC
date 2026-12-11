@@ -1,0 +1,18 @@
+{{define "paired.html"}}{{template "head" .}}
+<section class="card narrow qr-card">
+  <h1>Quét để ghép cặp</h1>
+  <div class="notice warn">QR này <b>chỉ hiển thị một lần</b>. Rời trang hoặc tải lại là mất — muốn xem lại phải reset token.</div>
+  <p class="muted">Mở app WakePC → <b>Quét QR</b>. QR chứa khoá bí mật, đừng chụp màn hình gửi đi đâu.</p>
+  <div class="qr-wrap">
+    <img src="{{.QR}}" alt="QR ghép cặp" width="360" height="360">
+  </div>
+  <details class="uri">
+    <summary>Chuỗi nhập tay (khi không dùng được camera)</summary>
+    <textarea id="uri" readonly rows="4" spellcheck="false">{{.URI}}</textarea>
+    <button type="button" class="btn ghost" id="copy">Sao chép</button>
+  </details>
+  <div class="actions">
+    <a class="btn primary" href="/">Đã quét xong</a>
+  </div>
+</section>
+{{template "foot" .}}{{end}}

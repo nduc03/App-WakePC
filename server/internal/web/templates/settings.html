@@ -1,0 +1,32 @@
+{{define "settings.html"}}{{template "head" .}}
+<section class="card narrow">
+  <h1>Cài đặt</h1>
+  {{if .Error}}<div class="notice err">{{.Error}}</div>{{end}}
+  {{if .OK}}<div class="notice ok">{{.OK}}</div>{{end}}
+
+  <form method="post" action="/settings" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Base URL của API
+      <input name="base_url" class="mono" placeholder="https://wake.your-domain.com" value="{{val .Form "base_url" .Settings.BaseURL}}">
+      <small>Địa chỉ duy nhất app dùng để gọi API, được nhúng vào QR.
+        {{if .BaseURLPlaceholder}}<b class="warn-text">Vẫn là địa chỉ mẫu — hãy sửa.</b>{{end}}</small>
+    </label>
+    <label>Thời gian chờ máy lên (giây)
+      <input name="wake_timeout_sec" inputmode="numeric" class="mono" value="{{val .Form "wake_timeout_sec" (print .Settings.WakeTimeoutSec)}}" required>
+      <small>Quá thời gian này mà máy chưa phản hồi thì báo timeout. 10..3600.</small>
+    </label>
+    <div class="actions">
+      <a class="btn ghost" href="/">Huỷ</a>
+      <button class="btn primary" type="submit">Lưu</button>
+    </div>
+  </form>
+
+  <h2>Chỉ sửa trong DB</h2>
+  <dl>
+    <dt>Rate limit</dt><dd>1 lần / {{.Settings.CooldownSec}}s <span class="mono muted">cooldown_sec</span></dd>
+    <dt>Chu kỳ ping</dt><dd>{{.Settings.PollIntervalMS}} ms <span class="mono muted">poll_interval_ms</span></dd>
+    <dt>Sai mã</dt><dd>{{.Settings.MaxFailures}} lần / {{.Settings.FailureWindowSec}}s <span class="mono muted">max_failures</span></dd>
+    <dt>Thuật toán</dt><dd class="mono">{{.Settings.TOTP.Alg}} · {{.Settings.TOTP.Len}} · {{.Settings.TOTP.Enc}} · {{.Settings.TOTP.Period}}s</dd>
+  </dl>
+</section>
+{{template "foot" .}}{{end}}

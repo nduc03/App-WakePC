@@ -1,0 +1,39 @@
+{{define "account.html"}}{{template "head" .}}
+<section class="card narrow">
+  <h1>Tài khoản admin</h1>
+  {{if .Must}}
+  <div class="notice warn">Bạn đang dùng mật khẩu tạm — đặt mật khẩu mới để tiếp tục.</div>
+  {{end}}
+  {{if .Error}}<div class="notice err">{{.Error}}</div>{{end}}
+  {{if .OK}}<div class="notice ok">{{.OK}}</div>{{end}}
+
+  <form method="post" action="/account" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+
+    {{if .Target}}
+    <label>Tên đăng nhập = địa chỉ MAC máy đích
+      <input name="mac" class="mono" value="{{val .Form "mac" .Target.MAC}}" required>
+      <small>Đổi MAC = đổi máy nhận magic packet: token hiện tại <b>bị thu hồi</b> và bạn được chuyển sang trang tạo token mới.</small>
+    </label>
+    {{end}}
+
+    <label>Mật khẩu mới {{if not .Must}}<small>(để trống nếu không đổi)</small>{{end}}
+      <input name="new" type="password" autocomplete="new-password" {{if .Must}}required autofocus{{end}}>
+    </label>
+    <label>Nhập lại mật khẩu mới
+      <input name="confirm" type="password" autocomplete="new-password">
+    </label>
+
+    {{if not .Must}}
+    <label>Mật khẩu hiện tại
+      <input name="current" type="password" required autocomplete="current-password">
+    </label>
+    {{end}}
+
+    <div class="actions">
+      {{if not .Must}}<a class="btn ghost" href="/">Huỷ</a>{{end}}
+      <button class="btn primary" type="submit">Lưu</button>
+    </div>
+  </form>
+</section>
+{{template "foot" .}}{{end}}

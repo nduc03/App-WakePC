@@ -1,0 +1,70 @@
+{{define "target.html"}}{{template "head" .}}
+<section class="card narrow">
+  {{if .Setup}}
+  <h1>Thiết lập lần đầu</h1>
+  <p class="muted">Nhập thông tin máy cần bật từ xa để tạo token và QR ghép cặp.
+    Địa chỉ MAC sẽ là <b>tên đăng nhập</b> admin từ lần sau.</p>
+  {{else if .NoKey}}
+  <h1>Tạo token mới</h1>
+  <div class="notice warn">Chưa có token (vừa đổi MAC hoặc token bị xoá) — tạo token mới để điện thoại ghép cặp lại.</div>
+  {{else}}
+  <h1>Reset token</h1>
+  <p class="muted">Tạo token mới (QR hiện <b>một lần</b>), đồng thời cập nhật IP / Base URL / thông số máy đích.
+    Token cũ ngừng hoạt động ngay — điện thoại phải quét QR mới.</p>
+  {{end}}
+
+  {{if .Error}}<div class="notice err">{{.Error}}</div>{{end}}
+
+  <form method="post" action="/reset" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+
+    {{if .Setup}}
+    <label>Địa chỉ MAC (= tên đăng nhập)
+      <input name="mac" required placeholder="AA:BB:CC:DD:EE:FF" value="{{val .Form "mac" ""}}" class="mono" autofocus>
+    </label>
+    {{else}}
+    <label>MAC (= tên đăng nhập)
+      <input value="{{.Target.MAC}}" class="mono" disabled>
+      <small>Đổi MAC ở trang <a href="/account">Tài khoản</a> (đổi MAC sẽ tạo token mới).</small>
+    </label>
+    {{end}}
+    <label>Địa chỉ IP (LAN)
+      <input name="ip" required placeholder="192.168.1.205" value="{{val .Form "ip" (or (and .Target .Target.IP) "")}}" class="mono">
+    </label>
+    <label>Tên hiển thị
+      <input name="name" placeholder="PC" value="{{val .Form "name" (or (and .Target .Target.Name) "")}}">
+    </label>
+    <label>Base URL của API (app dùng địa chỉ này)
+      <input name="base_url" class="mono" placeholder="https://wake.your-domain.com" value="{{val .Form "base_url" .BaseURL}}">
+      <small>Nhúng vào QR để app tự điền. Một URL duy nhất — thường là hostname Cloudflare Tunnel trỏ vào cổng API.
+        {{if .BaseURLPlaceholder}}<b class="warn-text">Vẫn là địa chỉ mẫu — hãy sửa.</b>{{end}}</small>
+    </label>
+
+    <details {{if .Error}}open{{end}}>
+      <summary>Nâng cao</summary>
+      <label>Địa chỉ broadcast
+        <input name="broadcast" class="mono" placeholder="255.255.255.255" value="{{val .Form "broadcast" (or (and .Target .Target.Broadcast) "")}}">
+      </label>
+      <label>Cổng WOL
+        <input name="wol_port" inputmode="numeric" class="mono" placeholder="9" value="{{val .Form "wol_port" (or (and .Target (print .Target.WOLPort)) "")}}">
+      </label>
+      <label>Cách kiểm tra máy đã lên
+        <input name="probe" class="mono" placeholder="auto" value="{{val .Form "probe" (or (and .Target .Target.Probe) "")}}">
+        <small><b>auto</b> = ICMP + TCP các cổng hệ điều hành phổ biến, chạy song song, cái nào trả lời trước tính cái đó.
+          Tự chọn: <span class="mono">icmp,tcp:22,tcp:445</span> · <span class="mono">auto,tcp:8080</span></small>
+      </label>
+    </details>
+
+    {{if .NeedPassword}}
+    <label>Mật khẩu admin (xác nhận)
+      <input name="password" type="password" required autocomplete="current-password">
+    </label>
+    {{end}}
+
+    <div class="actions">
+      {{if .NeedPassword}}<a class="btn ghost" href="/">Huỷ</a>{{end}}
+      <button class="btn {{if .NeedPassword}}danger{{else}}primary{{end}}" type="submit">{{if .NeedPassword}}Reset token &amp; tạo QR mới{{else}}Tạo token &amp; QR{{end}}</button>
+    </div>
+  </form>
+</section>
+{{template "foot" .}}{{end}}

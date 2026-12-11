@@ -1,0 +1,44 @@
+# ---------- OS / editor ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.iml
+
+# ---------- Server (Go) ----------
+/server/bin/
+/server/dist/
+/server/*.db
+/server/*.db-journal
+/server/*.db-wal
+/server/*.db-shm
+*.test
+*.out
+coverage.*
+
+# ---------- Android ----------
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/captures/
+/android/.externalNativeBuild/
+/android/.cxx/
+/android/app/release/
+*.apk
+*.aab
+*.ap_
+*.keystore
+*.jks
+keystore.properties
+
+# ---------- Secrets / local env ----------
+.env
+.env.*
+!.env.example
+
+.kotlin/

@@ -1,0 +1,40 @@
+# /etc/systemd/system/wakepc.service
+#   sudo install -m755 wakepc-linux-amd64 /usr/local/bin/wakepc
+#   sudo systemctl daemon-reload && sudo systemctl enable --now wakepc
+[Unit]
+Description=WakePC - Wake-on-LAN server with TOTP auth
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=wakepc
+WorkingDirectory=/var/lib/wakepc
+Environment=WAKEPC_DB=/var/lib/wakepc/wakepc.db
+# API port: point cloudflared at this one only.
+Environment=WAKEPC_LISTEN=:8080
+# Admin UI (QR + reset): own port, so it can be kept on the LAN or put behind
+# its own Cloudflare Access policy. Set to "off" to disable.
+# Login = target MAC + password stored in the DB. First start prints a random
+# 6-char temporary password:  journalctl -u wakepc | grep "mật khẩu admin"
+# Forgot it:  sudo wakepc passwd -db /var/lib/wakepc/wakepc.db
+Environment=WAKEPC_ADMIN_LISTEN=:8081
+# Behind cloudflared every request comes from localhost; use the real IP for
+# the wrong-code limiter.
+Environment=WAKEPC_CLIENT_IP_HEADER=CF-Connecting-IP
+ExecStart=/usr/local/bin/wakepc serve
+Restart=on-failure
+RestartSec=3
+
+# ICMP: unprivileged ping sockets work if net.ipv4.ping_group_range covers the
+# service group (Fedora default: all groups). Otherwise raw ICMP needs this:
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,36 @@
+{{define "head"}}<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{.Title}} · WakePC</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="22" height="22"> WakePC</a>
+  <span class="ver">v{{.Version}}</span>
+  {{if .LoggedIn}}
+  <nav>
+    <a href="/">Tổng quan</a>
+    <a href="/reset">Reset token</a>
+    <a href="/settings">Cài đặt</a>
+    <a href="/account">Tài khoản</a>
+    <form method="post" action="/logout" class="inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="link">Đăng xuất</button>
+    </form>
+  </nav>
+  {{end}}
+</header>
+<main>
+{{end}}
+
+{{define "foot"}}
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
+{{end}}

@@ -1,0 +1,59 @@
+{{define "index.html"}}{{template "head" .}}
+{{if .BaseURLPlaceholder}}
+<div class="notice warn">Base URL vẫn là địa chỉ mẫu (<span class="mono">{{.Settings.BaseURL}}</span>) — sửa ở <a href="/settings">Cài đặt</a> rồi reset token để QR có địa chỉ đúng.</div>
+{{end}}
+<section class="grid">
+  <article class="card">
+    <h2>Máy đích</h2>
+    <dl>
+      <dt>Tên</dt><dd>{{.Target.Name}}</dd>
+      <dt>MAC</dt><dd class="mono">{{.Target.MAC}}</dd>
+      <dt>IP</dt><dd class="mono">{{.Target.IP}}</dd>
+      <dt>Broadcast</dt><dd class="mono">{{.Target.Broadcast}}:{{.Target.WOLPort}}</dd>
+      <dt>Kiểm tra</dt><dd class="mono">{{.Target.Probe}} · {{.Settings.PollIntervalMS}} ms</dd>
+      <dt>Base URL</dt><dd class="mono">{{if .Settings.BaseURL}}{{.Settings.BaseURL}}{{else}}—{{end}}</dd>
+    </dl>
+  </article>
+
+  <article class="card">
+    <h2>Token</h2>
+    {{if .Key}}
+    <dl>
+      <dt>Key id</dt><dd class="mono">{{.Key.KID}}</dd>
+      <dt>Thuật toán</dt><dd class="mono">{{.Key.Params.Alg}} · {{.Key.Params.Len}} ký tự · {{.Key.Params.Enc}} · {{.Key.Params.Period}}s · ±{{.Key.Skew}}</dd>
+      <dt>Tạo lúc</dt><dd>{{fmtTime .Key.CreatedAt}}</dd>
+    </dl>
+    <p class="muted small">QR chỉ hiển thị một lần lúc tạo. Cần ghép cặp lại điện thoại thì reset token.</p>
+    {{else}}
+    <div class="notice warn">Chưa có token (đã xoá trong DB?) — reset để tạo mới.</div>
+    {{end}}
+    <h2>Rate limit</h2>
+    <dl>
+      <dt>Giới hạn</dt><dd>1 lần / {{.Settings.CooldownSec}}s · chờ máy lên tối đa {{.Settings.WakeTimeoutSec}}s</dd>
+      <dt>Hiện tại</dt><dd>{{if .WakeActive}}<span class="tag sent">đang bật máy</span> {{end}}{{if gt .CooldownLeft 0}}còn {{.CooldownLeft}}s mới bật lại được{{else}}sẵn sàng{{end}}</dd>
+    </dl>
+    <a class="btn danger" href="/reset">Reset token / IP…</a>
+  </article>
+</section>
+
+<section class="card">
+  <h2>Lịch sử bật máy</h2>
+  {{if .Wakes}}
+  <table>
+    <thead><tr><th>Thời điểm</th><th>Kết quả</th><th>Lên sau</th><th>Client</th></tr></thead>
+    <tbody>
+    {{range .Wakes}}
+      <tr>
+        <td>{{fmtTime .At}}</td>
+        <td><span class="tag {{.Result}}">{{.Result}}</span></td>
+        <td>{{dur .At .OnlineAt}}</td>
+        <td class="mono">{{.Client}}</td>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">Chưa có lần nào.</p>
+  {{end}}
+</section>
+{{template "foot" .}}{{end}}
