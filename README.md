@@ -74,6 +74,8 @@ wakepc show  -db wakepc.db     # xem cấu hình (không in QR/secret)
 | `-db` | `WAKEPC_DB` | `wakepc.db` | File SQLite |
 | `-listen` | `WAKEPC_LISTEN` | `:8080` | API |
 | `-admin-listen` | `WAKEPC_ADMIN_LISTEN` | `:8081` | Admin UI; bằng `-listen` = chung cổng; `off` = tắt |
+| `-admin-path` | `WAKEPC_ADMIN_PATH` | — | Path prefix cho Admin UI khi đứng sau proxy theo path (vd `/admin`) |
+| `-api-path` | `WAKEPC_API_PATH` | — | Path prefix cho API khi proxy giữ nguyên prefix (vd `/wake`) |
 | `-client-ip-header` | `WAKEPC_CLIENT_IP_HEADER` | — | Header chứa IP thật (sau cloudflared: `CF-Connecting-IP`) |
 | `-log-json` | | off | Log dạng JSON |
 
@@ -140,6 +142,18 @@ ingress:
     service: http://localhost:8080      # API cho app
   - hostname: wake-admin.example.com    # (tuỳ chọn) admin UI — gắn Access policy riêng
     service: http://localhost:8081
+  - service: http_status:404
+```
+
+Nếu proxy Admin UI theo path (vd `https://wake.example.com/admin`) trên cùng domain, đặt `-admin-path /admin` (hoặc `WAKEPC_ADMIN_PATH=/admin`) — hỗ trợ cả proxy giữ nguyên path (Cloudflare Tunnel, Nginx `proxy_pass http://127.0.0.1:8081;`) lẫn proxy cắt path (Nginx `proxy_pass http://127.0.0.1:8081/;` hoặc gửi header `X-Forwarded-Prefix: /admin`). Với Cloudflare Tunnel:
+
+```yaml
+ingress:
+  - hostname: wake.example.com
+    path: /admin
+    service: http://localhost:8081
+  - hostname: wake.example.com
+    service: http://localhost:8080
   - service: http_status:404
 ```
 

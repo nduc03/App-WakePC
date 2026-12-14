@@ -4,7 +4,7 @@
   {{if .Error}}<div class="notice err">{{.Error}}</div>{{end}}
   {{if .OK}}<div class="notice ok">{{.OK}}</div>{{end}}
 
-  <form method="post" action="/settings" autocomplete="off">
+  <form method="post" action="{{.Base}}/settings" autocomplete="off">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label>Base URL của API
       <input name="base_url" class="mono" placeholder="https://wake.your-domain.com" value="{{val .Form "base_url" .Settings.BaseURL}}">
@@ -16,7 +16,7 @@
       <small>Quá thời gian này mà máy chưa phản hồi thì báo timeout. 10..3600.</small>
     </label>
     <div class="actions">
-      <a class="btn ghost" href="/">Huỷ</a>
+      <a class="btn ghost" href="{{.Base}}/">Huỷ</a>
       <button class="btn primary" type="submit">Lưu</button>
     </div>
   </form>

@@ -20,6 +20,9 @@ Environment=WAKEPC_LISTEN=:8080
 # 6-char temporary password:  journalctl -u wakepc | grep "mật khẩu admin"
 # Forgot it:  sudo wakepc passwd -db /var/lib/wakepc/wakepc.db
 Environment=WAKEPC_ADMIN_LISTEN=:8081
+# Optional path prefix when proxying admin UI or API under a subpath (e.g. /admin).
+# Environment=WAKEPC_ADMIN_PATH=/admin
+# Environment=WAKEPC_API_PATH=/wake
 # Behind cloudflared every request comes from localhost; use the real IP for
 # the wrong-code limiter.
 Environment=WAKEPC_CLIENT_IP_HEADER=CF-Connecting-IP

@@ -1,6 +1,6 @@
 {{define "index.html"}}{{template "head" .}}
 {{if .BaseURLPlaceholder}}
-<div class="notice warn">Base URL vẫn là địa chỉ mẫu (<span class="mono">{{.Settings.BaseURL}}</span>) — sửa ở <a href="/settings">Cài đặt</a> rồi reset token để QR có địa chỉ đúng.</div>
+<div class="notice warn">Base URL vẫn là địa chỉ mẫu (<span class="mono">{{.Settings.BaseURL}}</span>) — sửa ở <a href="{{.Base}}/settings">Cài đặt</a> rồi reset token để QR có địa chỉ đúng.</div>
 {{end}}
 <section class="grid">
   <article class="card">
@@ -32,7 +32,7 @@
       <dt>Giới hạn</dt><dd>1 lần / {{.Settings.CooldownSec}}s · chờ máy lên tối đa {{.Settings.WakeTimeoutSec}}s</dd>
       <dt>Hiện tại</dt><dd>{{if .WakeActive}}<span class="tag sent">đang bật máy</span> {{end}}{{if gt .CooldownLeft 0}}còn {{.CooldownLeft}}s mới bật lại được{{else}}sẵn sàng{{end}}</dd>
     </dl>
-    <a class="btn danger" href="/reset">Reset token / IP…</a>
+    <a class="btn danger" href="{{.Base}}/reset">Reset token / IP…</a>
   </article>
 </section>
 

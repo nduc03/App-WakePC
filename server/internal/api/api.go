@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"wakepc/internal/app"
 	"wakepc/internal/probe"
 	"wakepc/internal/ratelimit"
 	"wakepc/internal/store"
@@ -29,6 +30,7 @@ type Server struct {
 	Wake           *wake.Manager
 	Failures       *ratelimit.Failures
 	ClientIPHeader string // e.g. CF-Connecting-IP when behind Cloudflare
+	BasePath       string // optional URL path prefix when behind a proxy that keeps it (e.g. "/wake")
 	Version        string
 	Log            *slog.Logger
 	Now            func() time.Time
@@ -41,14 +43,15 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
-// Register mounts the API routes on mux.
+// Register mounts the API routes on mux (at BasePath if set, or root).
 func (s *Server) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/health", s.health)
-	mux.HandleFunc("GET /api/v1/ratelimit", s.rateLimit)
-	mux.HandleFunc("POST /api/v1/totp/check", s.check)
-	mux.HandleFunc("POST /api/v1/wake", s.wake)
-	mux.HandleFunc("GET /api/v1/wake/ws", s.wakeWS)
-	mux.HandleFunc("GET /api/v1/wake/status", s.wakeStatus)
+	p, _ := app.NormalizeBasePath(s.BasePath)
+	mux.HandleFunc("GET "+p+"/api/v1/health", s.health)
+	mux.HandleFunc("GET "+p+"/api/v1/ratelimit", s.rateLimit)
+	mux.HandleFunc("POST "+p+"/api/v1/totp/check", s.check)
+	mux.HandleFunc("POST "+p+"/api/v1/wake", s.wake)
+	mux.HandleFunc("GET "+p+"/api/v1/wake/ws", s.wakeWS)
+	mux.HandleFunc("GET "+p+"/api/v1/wake/status", s.wakeStatus)
 }
 
 // ---------------------------------------------------------------- helpers

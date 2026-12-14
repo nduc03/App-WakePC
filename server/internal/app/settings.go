@@ -48,3 +48,26 @@ func ParseTimeoutSec(s string) (int, error) {
 	}
 	return n, nil
 }
+
+// NormalizeBasePath validates and normalizes a URL path prefix (e.g. "/admin").
+// Empty string and "/" normalize to "". Non-empty paths always start with "/"
+// and have no trailing "/".
+func NormalizeBasePath(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "/" {
+		return "", nil
+	}
+	if !strings.HasPrefix(s, "/") {
+		s = "/" + s
+	}
+	if strings.ContainsAny(s, "?#\\ \t\r\n") || strings.Contains(s, "//") {
+		return "", errors.New("path prefix không hợp lệ (không được chứa khoảng trắng, ?, #, \\ hoặc //)")
+	}
+	s = strings.TrimRight(s, "/")
+	for _, seg := range strings.Split(s[1:], "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", errors.New("path prefix không hợp lệ (không được chứa . hoặc ..)")
+		}
+	}
+	return s, nil
+}

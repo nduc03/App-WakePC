@@ -74,13 +74,13 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `wakepc %s — bật PC từ xa qua Wake-on-LAN, xác thực TOTP
 
 Usage:
-  wakepc [serve] [-db FILE] [-listen ADDR] [-admin-listen ADDR] [-client-ip-header NAME]
+  wakepc [serve] [-db FILE] [-listen ADDR] [-admin-listen ADDR] [-admin-path PATH] [-api-path PATH] [-client-ip-header NAME]
   wakepc reset   [-db FILE] -mac MAC -ip IP [-name NAME] [-url BASE_URL] [-broadcast ADDR] [-port N] [-probe M]
   wakepc show    [-db FILE]
   wakepc passwd  [-db FILE] [-set PASSWORD]   (không -set: tạo mật khẩu tạm 6 ký tự)
   wakepc version
 
-Env: WAKEPC_DB, WAKEPC_LISTEN, WAKEPC_ADMIN_LISTEN, WAKEPC_CLIENT_IP_HEADER
+Env: WAKEPC_DB, WAKEPC_LISTEN, WAKEPC_ADMIN_LISTEN, WAKEPC_ADMIN_PATH, WAKEPC_API_PATH, WAKEPC_CLIENT_IP_HEADER
 `, version)
 }
 
@@ -90,10 +90,23 @@ func serve(args []string) error {
 	listen := fs.String("listen", env("WAKEPC_LISTEN", ":8080"), "API listen address (expose this one via Cloudflare Tunnel)")
 	adminListen := fs.String("admin-listen", env("WAKEPC_ADMIN_LISTEN", ":8081"),
 		"admin UI listen address; same as -listen to share one port, 'off' to disable")
+	adminPath := fs.String("admin-path", env("WAKEPC_ADMIN_PATH", ""),
+		"URL path prefix for admin UI behind a path-based proxy (e.g. /admin)")
+	apiPath := fs.String("api-path", env("WAKEPC_API_PATH", ""),
+		"URL path prefix for API behind a path-based proxy that keeps the prefix (e.g. /wake)")
 	ipHeader := fs.String("client-ip-header", env("WAKEPC_CLIENT_IP_HEADER", ""),
 		"trusted header carrying the real client IP (e.g. CF-Connecting-IP)")
 	jsonLog := fs.Bool("log-json", false, "log as JSON")
 	_ = fs.Parse(args)
+
+	normAdminPath, err := app.NormalizeBasePath(*adminPath)
+	if err != nil {
+		return fmt.Errorf("-admin-path: %w", err)
+	}
+	normAPIPath, err := app.NormalizeBasePath(*apiPath)
+	if err != nil {
+		return fmt.Errorf("-api-path: %w", err)
+	}
 
 	var handler slog.Handler = slog.NewTextHandler(os.Stderr, nil)
 	if *jsonLog {
@@ -123,10 +136,11 @@ func serve(args []string) error {
 
 	apiSrv := &api.Server{
 		Store: st, Wake: mgr, Failures: ratelimit.NewFailures(),
-		ClientIPHeader: *ipHeader, Version: version, Log: log,
+		ClientIPHeader: *ipHeader, BasePath: normAPIPath, Version: version, Log: log,
 	}
 	webSrv := &web.Server{
 		Store: st, Log: log, Version: version, ClientIPHeader: *ipHeader,
+		BasePath:   normAdminPath,
 		WakeActive: func() bool { return mgr.Active() != nil },
 	}
 
@@ -143,9 +157,7 @@ func serve(args []string) error {
 		s := newHTTPServer(*listen, apiMux)
 		servers, roles[s] = append(servers, s), "api"
 		if *adminListen != "off" && *adminListen != "" {
-			adminMux := http.NewServeMux()
-			webSrv.Register(adminMux)
-			a := newHTTPServer(*adminListen, adminMux)
+			a := newHTTPServer(*adminListen, webSrv.Handler())
 			servers, roles[a] = append(servers, a), "admin"
 		}
 	}
@@ -163,7 +175,14 @@ func serve(args []string) error {
 
 	errc := make(chan error, len(servers))
 	for _, s := range servers {
-		log.Info("listening", "role", roles[s], "addr", s.Addr, "db", *dbPath, "version", version)
+		attrs := []any{"role", roles[s], "addr", s.Addr, "db", *dbPath, "version", version}
+		if normAdminPath != "" && (roles[s] == "admin" || roles[s] == "api+admin") {
+			attrs = append(attrs, "admin_path", normAdminPath)
+		}
+		if normAPIPath != "" && (roles[s] == "api" || roles[s] == "api+admin") {
+			attrs = append(attrs, "api_path", normAPIPath)
+		}
+		log.Info("listening", attrs...)
 		go func(s *http.Server) {
 			if err := s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errc <- err

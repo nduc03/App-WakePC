@@ -67,3 +67,26 @@ func TestBaseURL(t *testing.T) {
 		t.Fatal("placeholder detection")
 	}
 }
+
+func TestBasePath(t *testing.T) {
+	ok := map[string]string{
+		"":           "",
+		"/":          "",
+		" / ":        "",
+		"/admin":     "/admin",
+		"/admin/":    "/admin",
+		"admin":      "/admin",
+		"/a/b/c/":    "/a/b/c",
+		" /wake-pc ": "/wake-pc",
+	}
+	for in, want := range ok {
+		if got, err := NormalizeBasePath(in); err != nil || got != want {
+			t.Errorf("NormalizeBasePath(%q) = %q, %v (want %q)", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"//evil.com", "/admin/../x", "/admin/.", "/admin?a=1", "/admin#frag", "/admin\\x", "/my admin"} {
+		if got, err := NormalizeBasePath(bad); err == nil {
+			t.Errorf("NormalizeBasePath(%q) = %q, want error", bad, got)
+		}
+	}
+}

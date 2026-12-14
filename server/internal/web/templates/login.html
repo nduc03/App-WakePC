@@ -12,7 +12,7 @@
   {{end}}
   {{if .Error}}<div class="notice err">{{.Error}}</div>{{end}}
 
-  <form method="post" action="/login">
+  <form method="post" action="{{.Base}}/login">
     {{if .HasTarget}}
     <label>Tên đăng nhập (MAC)
       <input name="username" required autocomplete="username" class="mono" value="{{.User}}" placeholder="AA:BB:CC:DD:EE:FF" autofocus>

@@ -50,10 +50,14 @@ type Server struct {
 	Log            *slog.Logger
 	Version        string
 	ClientIPHeader string // e.g. CF-Connecting-IP when behind cloudflared
+	BasePath       string // optional URL path prefix when behind a path-based proxy, e.g. "/admin"
 	// WakeActive reports whether a wake session is in progress (optional).
 	WakeActive func() bool
 	Now        func() time.Time
 
+	once     sync.Once
+	basePath string
+	inner    *http.ServeMux
 	tpl      *template.Template
 	failures *ratelimit.Failures
 	mu       sync.Mutex
@@ -85,36 +89,41 @@ func randToken(n int) string {
 }
 
 func (s *Server) init() {
-	s.sessions = map[string]*session{}
-	s.failures = ratelimit.NewFailures()
-	funcs := template.FuncMap{
-		"fmtTime": func(t time.Time) string {
-			if t.IsZero() {
-				return "—"
-			}
-			return t.Local().Format("2006-01-02 15:04:05")
-		},
-		"dur": func(a time.Time, b *time.Time) string {
-			if b == nil {
-				return ""
-			}
-			return b.Sub(a).Round(time.Second).String()
-		},
-		"val": func(f url.Values, key, def string) string {
-			if f != nil {
-				if _, ok := f[key]; ok {
-					return f.Get(key)
+	s.once.Do(func() {
+		if norm, err := app.NormalizeBasePath(s.BasePath); err == nil {
+			s.basePath = norm
+		}
+		s.sessions = map[string]*session{}
+		s.failures = ratelimit.NewFailures()
+		funcs := template.FuncMap{
+			"fmtTime": func(t time.Time) string {
+				if t.IsZero() {
+					return "—"
 				}
-			}
-			return def
-		},
-	}
-	s.tpl = template.Must(template.New("").Funcs(funcs).ParseFS(assets, "templates/*.html"))
+				return t.Local().Format("2006-01-02 15:04:05")
+			},
+			"dur": func(a time.Time, b *time.Time) string {
+				if b == nil {
+					return ""
+				}
+				return b.Sub(a).Round(time.Second).String()
+			},
+			"val": func(f url.Values, key, def string) string {
+				if f != nil {
+					if _, ok := f[key]; ok {
+						return f.Get(key)
+					}
+				}
+				return def
+			},
+		}
+		s.tpl = template.Must(template.New("").Funcs(funcs).ParseFS(assets, "templates/*.html"))
+		s.inner = http.NewServeMux()
+		s.registerRoutes(s.inner)
+	})
 }
 
-// Register mounts the admin routes on mux.
-func (s *Server) Register(mux *http.ServeMux) {
-	s.init()
+func (s *Server) registerRoutes(mux *http.ServeMux) {
 	static, _ := fs.Sub(assets, "static")
 	mux.Handle("GET /static/", s.headers(http.StripPrefix("/static/", http.FileServerFS(static))))
 	mux.Handle("GET /login", s.headers(http.HandlerFunc(s.loginForm)))
@@ -122,7 +131,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /logout", s.auth(s.logout))
 	mux.Handle("GET /{$}", s.auth(s.index))
 	mux.Handle("GET /setup", s.auth(func(w http.ResponseWriter, r *http.Request, _ *session) {
-		http.Redirect(w, r, "/reset", http.StatusSeeOther)
+		s.redirect(w, r, "/reset")
 	}))
 	mux.Handle("GET /reset", s.auth(s.resetForm))
 	mux.Handle("POST /reset", s.auth(s.resetSubmit))
@@ -131,6 +140,99 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /account", s.auth(s.accountSubmit))
 	mux.Handle("GET /settings", s.auth(s.settingsForm))
 	mux.Handle("POST /settings", s.auth(s.settingsSubmit))
+}
+
+// Register mounts the admin routes on mux (at BasePath if set, or root).
+func (s *Server) Register(mux *http.ServeMux) {
+	s.init()
+	if s.basePath == "" {
+		s.registerRoutes(mux)
+		return
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r2, _ := stripBasePath(r, s.basePath)
+		s.inner.ServeHTTP(w, r2)
+	})
+	mux.Handle(s.basePath, h)
+	mux.Handle(s.basePath+"/", h)
+}
+
+// Handler returns a standalone http.Handler for a dedicated admin port.
+// When BasePath is set it accepts both prefixed paths (e.g. Cloudflare Tunnel
+// or proxy without rewrite) and stripped paths (e.g. Nginx proxy_pass with
+// trailing slash), always generating links, redirects and cookies under BasePath.
+func (s *Server) Handler() http.Handler {
+	s.init()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r2, ok := stripBasePath(r, s.basePath); ok {
+			r = r2
+		}
+		s.inner.ServeHTTP(w, r)
+	})
+}
+
+func stripBasePath(r *http.Request, base string) (*http.Request, bool) {
+	if base == "" {
+		return r, true
+	}
+	if r.URL.Path != base && !strings.HasPrefix(r.URL.Path, base+"/") {
+		return r, false
+	}
+	r2 := r.Clone(r.Context())
+	r2.URL.Path = strings.TrimPrefix(r.URL.Path, base)
+	if r2.URL.Path == "" {
+		r2.URL.Path = "/"
+	}
+	if r.URL.RawPath != "" {
+		if r.URL.RawPath == base || strings.HasPrefix(r.URL.RawPath, base+"/") {
+			r2.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, base)
+			if r2.URL.RawPath == "" {
+				r2.URL.RawPath = "/"
+			}
+		} else {
+			r2.URL.RawPath = ""
+		}
+	}
+	return r2, true
+}
+
+func firstHeader(v string) string {
+	if i := strings.IndexByte(v, ','); i >= 0 {
+		v = v[:i]
+	}
+	return strings.TrimSpace(v)
+}
+
+// prefix returns the external URL path prefix for links, redirects and cookies.
+// Explicit BasePath takes precedence; otherwise a valid X-Forwarded-Prefix
+// header from a stripping reverse proxy is honoured.
+func (s *Server) prefix(r *http.Request) string {
+	if s.basePath != "" {
+		return s.basePath
+	}
+	raw := firstHeader(r.Header.Get("X-Forwarded-Prefix"))
+	if !strings.HasPrefix(raw, "/") {
+		return ""
+	}
+	if p, err := app.NormalizeBasePath(raw); err == nil {
+		return p
+	}
+	return ""
+}
+
+func (s *Server) path(r *http.Request, p string) string {
+	return s.prefix(r) + p
+}
+
+func (s *Server) cookiePath(r *http.Request) string {
+	if p := s.prefix(r); p != "" {
+		return p
+	}
+	return "/"
+}
+
+func (s *Server) redirect(w http.ResponseWriter, r *http.Request, p string) {
+	http.Redirect(w, r, s.path(r, p), http.StatusSeeOther)
 }
 
 // Pages reachable while there is no target / no token yet.
@@ -159,7 +261,7 @@ func (s *Server) auth(h func(http.ResponseWriter, *http.Request, *session)) http
 		sess := s.current(r)
 		if sess == nil {
 			if r.Method == http.MethodGet {
-				http.Redirect(w, r, "/login", http.StatusSeeOther)
+				s.redirect(w, r, "/login")
 			} else {
 				http.Error(w, "Phiên đăng nhập đã hết hạn — đăng nhập lại", http.StatusForbidden)
 			}
@@ -177,7 +279,7 @@ func (s *Server) auth(h func(http.ResponseWriter, *http.Request, *session)) http
 		}
 		if r.URL.Path != "/account" && r.URL.Path != "/logout" {
 			if _, must, err := s.Store.AdminPassword(r.Context()); err == nil && must {
-				http.Redirect(w, r, "/account", http.StatusSeeOther)
+				s.redirect(w, r, "/account")
 				return
 			}
 		}
@@ -185,7 +287,7 @@ func (s *Server) auth(h func(http.ResponseWriter, *http.Request, *session)) http
 			t, err1 := s.Store.Target(r.Context())
 			k, err2 := s.Store.ActiveKey(r.Context())
 			if err1 == nil && err2 == nil && (t == nil || k == nil) {
-				http.Redirect(w, r, "/reset", http.StatusSeeOther)
+				s.redirect(w, r, "/reset")
 				return
 			}
 		}
@@ -223,7 +325,7 @@ func (s *Server) newSession(w http.ResponseWriter, r *http.Request) *session {
 	s.sessions[sess.id] = sess
 	s.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: sess.id, Path: "/", MaxAge: int(sessionTTL.Seconds()),
+		Name: cookieName, Value: sess.id, Path: s.cookiePath(r), MaxAge: int(sessionTTL.Seconds()),
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r),
 	})
 	return sess
@@ -242,7 +344,7 @@ func (s *Server) dropOtherSessions(keep *session) {
 }
 
 func isHTTPS(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	return r.TLS != nil || strings.EqualFold(firstHeader(r.Header.Get("X-Forwarded-Proto")), "https")
 }
 
 func sameOrigin(r *http.Request) bool {
@@ -251,11 +353,21 @@ func sameOrigin(r *http.Request) bool {
 		return true // old browsers / curl; CSRF token still required
 	}
 	u, err := url.Parse(origin)
-	return err == nil && strings.EqualFold(u.Host, r.Host)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	if xfh := firstHeader(r.Header.Get("X-Forwarded-Host")); xfh != "" && strings.EqualFold(u.Host, xfh) {
+		return true
+	}
+	return false
 }
 
-func (s *Server) render(w http.ResponseWriter, status int, name string, sess *session, data map[string]any) {
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, sess *session, data map[string]any) {
 	data["Version"] = s.Version
+	data["Base"] = s.prefix(r)
 	if sess != nil {
 		data["CSRF"] = sess.csrf
 		data["LoggedIn"] = true
@@ -293,7 +405,7 @@ func (s *Server) ensurePassword(ctx context.Context) {
 
 func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
 	if s.current(r) != nil {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		s.redirect(w, r, "/")
 		return
 	}
 	s.ensurePassword(r.Context())
@@ -307,7 +419,7 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, status int,
 		return
 	}
 	_, must, _ := s.Store.AdminPassword(r.Context())
-	s.render(w, status, "login.html", nil, map[string]any{
+	s.render(w, r, status, "login.html", nil, map[string]any{
 		"Title": "Đăng nhập", "HasTarget": t != nil, "TempPassword": must,
 		"User": user, "Error": errMsg,
 	})
@@ -357,9 +469,9 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	s.Log.Info("admin login", "client", client)
 	switch {
 	case must:
-		http.Redirect(w, r, "/account", http.StatusSeeOther)
+		s.redirect(w, r, "/account")
 	default:
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		s.redirect(w, r, "/")
 	}
 }
 
@@ -367,9 +479,9 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, sess *session) {
 	s.mu.Lock()
 	delete(s.sessions, sess.id)
 	s.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1,
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: s.cookiePath(r), MaxAge: -1,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r)})
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	s.redirect(w, r, "/login")
 }
 
 // ----------------------------------------------------------------- dashboard
@@ -387,7 +499,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request, sess *session) {
 		return
 	}
 	if t == nil || k == nil {
-		http.Redirect(w, r, "/reset", http.StatusSeeOther)
+		s.redirect(w, r, "/reset")
 		return
 	}
 	set, err := s.Store.Settings(ctx)
@@ -403,7 +515,7 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request, sess *session) {
 		}
 	}
 	active := s.WakeActive != nil && s.WakeActive()
-	s.render(w, 0, "index.html", sess, map[string]any{
+	s.render(w, r, 0, "index.html", sess, map[string]any{
 		"Title": "Tổng quan", "Target": t, "Key": k, "Settings": set, "Wakes": wakes,
 		"CooldownLeft": cooldownLeft, "WakeActive": active,
 		"BaseURLPlaceholder": set.BaseURL == "" || app.IsPlaceholderURL(set.BaseURL),
@@ -425,12 +537,12 @@ type targetForm struct {
 	Error   string
 }
 
-func (s *Server) renderTarget(w http.ResponseWriter, status int, sess *session, f targetForm) {
+func (s *Server) renderTarget(w http.ResponseWriter, r *http.Request, status int, sess *session, f targetForm) {
 	title := "Reset token"
 	if f.Target == nil {
 		title = "Thiết lập lần đầu"
 	}
-	s.render(w, status, "target.html", sess, map[string]any{
+	s.render(w, r, status, "target.html", sess, map[string]any{
 		"Title": title, "Setup": f.Target == nil, "NoKey": f.Target != nil && !f.HasKey,
 		"NeedPassword": f.HasKey, "Target": f.Target, "Form": f.Form, "Error": f.Error,
 		"BaseURL": f.BaseURL, "BaseURLPlaceholder": f.BaseURL == "" || app.IsPlaceholderURL(f.BaseURL),
@@ -462,7 +574,7 @@ func (s *Server) resetForm(w http.ResponseWriter, r *http.Request, sess *session
 		s.dbError(w, err)
 		return
 	}
-	s.renderTarget(w, 0, sess, f)
+	s.renderTarget(w, r, 0, sess, f)
 }
 
 func parseTargetInput(f url.Values) (app.TargetInput, error) {
@@ -501,7 +613,7 @@ func (s *Server) resetSubmit(w http.ResponseWriter, r *http.Request, sess *sessi
 	form.Form = f
 	fail := func(status int, msg string) {
 		form.Error = msg
-		s.renderTarget(w, status, sess, form)
+		s.renderTarget(w, r, status, sess, form)
 	}
 	// Replacing a working token needs the password again; first setup and
 	// "no token yet" do not (nothing to lose, the admin just logged in).
@@ -546,7 +658,7 @@ func (s *Server) resetSubmit(w http.ResponseWriter, r *http.Request, sess *sessi
 	s.mu.Lock()
 	sess.pairURI = info.URI()
 	s.mu.Unlock()
-	http.Redirect(w, r, "/paired", http.StatusSeeOther)
+	s.redirect(w, r, "/paired")
 }
 
 // paired shows the pairing QR once and forgets it.
@@ -556,7 +668,7 @@ func (s *Server) paired(w http.ResponseWriter, r *http.Request, sess *session) {
 	sess.pairURI = ""
 	s.mu.Unlock()
 	if uri == "" {
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		s.redirect(w, r, "/")
 		return
 	}
 	png, err := qrcode.Encode(uri, qrcode.Medium, 360)
@@ -564,7 +676,7 @@ func (s *Server) paired(w http.ResponseWriter, r *http.Request, sess *session) {
 		http.Error(w, "Lỗi tạo QR: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.render(w, 0, "paired.html", sess, map[string]any{
+	s.render(w, r, 0, "paired.html", sess, map[string]any{
 		"Title": "Mã ghép cặp",
 		"URI":   uri,
 		"QR":    template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png)),
@@ -585,7 +697,7 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 		return
 	}
 	_, must, _ := s.Store.AdminPassword(r.Context())
-	s.render(w, status, "account.html", sess, map[string]any{
+	s.render(w, r, status, "account.html", sess, map[string]any{
 		"Title": "Tài khoản", "Target": t, "Must": must, "Form": f, "Error": errMsg, "OK": okMsg,
 	})
 }
@@ -664,9 +776,9 @@ func (s *Server) accountSubmit(w http.ResponseWriter, r *http.Request, sess *ses
 	s.dropOtherSessions(sess)
 	switch {
 	case newMAC != "":
-		http.Redirect(w, r, "/reset", http.StatusSeeOther) // no token now → set up a new one
+		s.redirect(w, r, "/reset") // no token now → set up a new one
 	case must:
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+		s.redirect(w, r, "/")
 	default:
 		s.renderAccount(w, r, 0, sess, nil, "", "Đã đổi mật khẩu.")
 	}
@@ -680,7 +792,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 		s.dbError(w, err)
 		return
 	}
-	s.render(w, status, "settings.html", sess, map[string]any{
+	s.render(w, r, status, "settings.html", sess, map[string]any{
 		"Title": "Cài đặt", "Settings": set, "Form": f, "Error": errMsg, "OK": okMsg,
 		"BaseURLPlaceholder": set.BaseURL == "" || app.IsPlaceholderURL(set.BaseURL),
 	})

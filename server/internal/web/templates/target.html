@@ -15,7 +15,7 @@
 
   {{if .Error}}<div class="notice err">{{.Error}}</div>{{end}}
 
-  <form method="post" action="/reset" autocomplete="off">
+  <form method="post" action="{{.Base}}/reset" autocomplete="off">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
 
     {{if .Setup}}
@@ -25,7 +25,7 @@
     {{else}}
     <label>MAC (= tên đăng nhập)
       <input value="{{.Target.MAC}}" class="mono" disabled>
-      <small>Đổi MAC ở trang <a href="/account">Tài khoản</a> (đổi MAC sẽ tạo token mới).</small>
+      <small>Đổi MAC ở trang <a href="{{.Base}}/account">Tài khoản</a> (đổi MAC sẽ tạo token mới).</small>
     </label>
     {{end}}
     <label>Địa chỉ IP (LAN)
@@ -62,7 +62,7 @@
     {{end}}
 
     <div class="actions">
-      {{if .NeedPassword}}<a class="btn ghost" href="/">Huỷ</a>{{end}}
+      {{if .NeedPassword}}<a class="btn ghost" href="{{.Base}}/">Huỷ</a>{{end}}
       <button class="btn {{if .NeedPassword}}danger{{else}}primary{{end}}" type="submit">{{if .NeedPassword}}Reset token &amp; tạo QR mới{{else}}Tạo token &amp; QR{{end}}</button>
     </div>
   </form>

@@ -304,3 +304,32 @@ func TestRateLimitEndpoint(t *testing.T) {
 		t.Fatalf("lockout: %v", fl)
 	}
 }
+
+func TestAPIBasePath(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := &Server{
+		Store: st, Wake: wake.NewManager(log), Failures: ratelimit.NewFailures(),
+		BasePath: "/wake/", Version: "test", Log: log,
+	}
+	mux := http.NewServeMux()
+	s.Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Get(srv.URL + "/wake/api/v1/health")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("prefixed health: %v %v", err, resp)
+	}
+	resp.Body.Close()
+
+	resp, err = http.Get(srv.URL + "/api/v1/health")
+	if err != nil || resp.StatusCode != 404 {
+		t.Fatalf("unprefixed health should be 404: %v %v", err, resp)
+	}
+	resp.Body.Close()
+}

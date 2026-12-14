@@ -7,7 +7,7 @@
   {{if .Error}}<div class="notice err">{{.Error}}</div>{{end}}
   {{if .OK}}<div class="notice ok">{{.OK}}</div>{{end}}
 
-  <form method="post" action="/account" autocomplete="off">
+  <form method="post" action="{{.Base}}/account" autocomplete="off">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
 
     {{if .Target}}
@@ -31,7 +31,7 @@
     {{end}}
 
     <div class="actions">
-      {{if not .Must}}<a class="btn ghost" href="/">Huỷ</a>{{end}}
+      {{if not .Must}}<a class="btn ghost" href="{{.Base}}/">Huỷ</a>{{end}}
       <button class="btn primary" type="submit">Lưu</button>
     </div>
   </form>
