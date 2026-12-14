@@ -95,7 +95,7 @@ func serve(args []string) error {
 	apiPath := fs.String("api-path", env("WAKEPC_API_PATH", ""),
 		"URL path prefix for API behind a path-based proxy that keeps the prefix (e.g. /wake)")
 	ipHeader := fs.String("client-ip-header", env("WAKEPC_CLIENT_IP_HEADER", ""),
-		"trusted header carrying the real client IP (e.g. CF-Connecting-IP)")
+		"trusted header(s) carrying the real client IP, separated by ';' in priority order (e.g. CF-Connecting-IP;X-Forwarded-For)")
 	jsonLog := fs.Bool("log-json", false, "log as JSON")
 	_ = fs.Parse(args)
 

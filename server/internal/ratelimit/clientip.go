@@ -6,12 +6,18 @@ import (
 	"strings"
 )
 
-// ClientIP identifies the client for rate limiting. trustedHeader (e.g.
-// CF-Connecting-IP) is only honoured when configured, because behind
-// cloudflared every request comes from localhost.
+// ClientIP identifies the client for rate limiting. trustedHeader may contain
+// one or more header names separated by ';' in priority order (e.g.
+// "CF-Connecting-IP;X-Forwarded-For"); the first header with a non-empty value
+// wins. Only honoured when configured, because behind cloudflared every request
+// comes from localhost.
 func ClientIP(r *http.Request, trustedHeader string) string {
-	if trustedHeader != "" {
-		if v := strings.TrimSpace(strings.Split(r.Header.Get(trustedHeader), ",")[0]); v != "" {
+	for _, h := range strings.Split(trustedHeader, ";") {
+		h = strings.TrimSpace(h)
+		if h == "" {
+			continue
+		}
+		if v := strings.TrimSpace(strings.Split(r.Header.Get(h), ",")[0]); v != "" {
 			return v
 		}
 	}

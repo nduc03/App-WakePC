@@ -76,7 +76,7 @@ wakepc show  -db wakepc.db     # xem cấu hình (không in QR/secret)
 | `-admin-listen` | `WAKEPC_ADMIN_LISTEN` | `:8081` | Admin UI; bằng `-listen` = chung cổng; `off` = tắt |
 | `-admin-path` | `WAKEPC_ADMIN_PATH` | — | Path prefix cho Admin UI khi đứng sau proxy theo path (vd `/admin`) |
 | `-api-path` | `WAKEPC_API_PATH` | — | Path prefix cho API khi proxy giữ nguyên prefix (vd `/wake`) |
-| `-client-ip-header` | `WAKEPC_CLIENT_IP_HEADER` | — | Header chứa IP thật (sau cloudflared: `CF-Connecting-IP`) |
+| `-client-ip-header` | `WAKEPC_CLIENT_IP_HEADER` | — | Header chứa IP thật; hỗ trợ nhiều header cách nhau bằng `;` theo thứ tự ưu tiên (vd `CF-Connecting-IP;X-Forwarded-For`) |
 | `-log-json` | | off | Log dạng JSON |
 
 ### Sửa cấu hình ngay khi server đang chạy
