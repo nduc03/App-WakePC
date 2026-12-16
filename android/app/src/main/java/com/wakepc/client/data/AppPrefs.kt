@@ -98,7 +98,7 @@ class AppPrefs(context: Context) {
                 sp.getLong("active_deadline", 0L),
             )
         }
-        set(a) = sp.edit {
+        set(a) = sp.edit(commit = true) {
             if (a == null) {
                 remove("active_ticket"); remove("active_ws"); remove("active_status"); remove("active_deadline")
             } else {

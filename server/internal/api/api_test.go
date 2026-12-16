@@ -333,3 +333,168 @@ func TestAPIBasePath(t *testing.T) {
 	}
 	resp.Body.Close()
 }
+
+func TestTargetStatusEndpoint(t *testing.T) {
+	// Online target (local TCP listener from setup).
+	e := setup(t)
+	resp, err := http.Get(e.srv.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("status online: want 200, got %d", resp.StatusCode)
+	}
+	var m map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&m); err != nil {
+		t.Fatal(err)
+	}
+	if m["ok"] != true || m["online"] != true || m["target"] != "TestPC" {
+		t.Fatalf("unexpected online payload: %v", m)
+	}
+	if via, _ := m["via"].(string); !strings.HasPrefix(via, "tcp:") {
+		t.Fatalf("expected tcp via, got %v", m)
+	}
+	if st, _ := m["server_time"].(float64); st <= 0 {
+		t.Fatalf("expected positive server_time, got %v", m)
+	}
+
+	// Offline target (sim:60 never replies within 100ms).
+	tgt, err := app.ValidateTarget(app.TargetInput{
+		Name: "SleepPC", MAC: "02:00:00:00:00:02", IP: "127.0.0.1",
+		Broadcast: "127.0.0.1", WOLPort: 9, Probe: "sim:60",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st2, err := store.Open(filepath.Join(t.TempDir(), "offline.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st2.Close() })
+	if _, err := app.Reset(context.Background(), st2, tgt); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srvOffline := &Server{
+		Store: st2, Wake: wake.NewManager(log), Failures: ratelimit.NewFailures(),
+		Version: "test", Log: log, StatusProbeTimeout: 100 * time.Millisecond,
+	}
+	mux := http.NewServeMux()
+	srvOffline.Register(mux)
+	ts := httptest.NewServer(mux)
+	t.Cleanup(ts.Close)
+
+	resp2, err := http.Get(ts.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != 200 {
+		t.Fatalf("status offline: want 200, got %d", resp2.StatusCode)
+	}
+	var m2 map[string]any
+	if err := json.NewDecoder(resp2.Body).Decode(&m2); err != nil {
+		t.Fatal(err)
+	}
+	if m2["ok"] != true || m2["online"] != false || m2["target"] != "SleepPC" {
+		t.Fatalf("unexpected offline payload: %v", m2)
+	}
+	if _, hasVia := m2["via"]; hasVia {
+		t.Fatalf("offline response should not include via: %v", m2)
+	}
+
+	// Unconfigured server → 503 not_configured.
+	stEmpty, err := store.Open(filepath.Join(t.TempDir(), "empty.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stEmpty.Close() })
+	srvEmpty := &Server{Store: stEmpty, Wake: wake.NewManager(log), Failures: ratelimit.NewFailures(), Version: "test", Log: log}
+	muxEmpty := http.NewServeMux()
+	srvEmpty.Register(muxEmpty)
+	tsEmpty := httptest.NewServer(muxEmpty)
+	t.Cleanup(tsEmpty.Close)
+
+	resp3, err := http.Get(tsEmpty.URL + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp3.Body.Close()
+	if resp3.StatusCode != 503 {
+		t.Fatalf("unconfigured status: want 503, got %d", resp3.StatusCode)
+	}
+}
+
+func TestWakeMessageOmitsAttemptCount(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "wake-msg.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	sink, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sink.Close() })
+	tgt, err := app.ValidateTarget(app.TargetInput{
+		Name: "SlowPC", MAC: "02:00:00:00:00:03", IP: "127.0.0.1",
+		Broadcast: "127.0.0.1", WOLPort: sink.LocalAddr().(*net.UDPAddr).Port,
+		Probe: "sim:10",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := app.Reset(context.Background(), st, tgt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(context.Background(), "poll_interval_ms", "150"); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	mgr := wake.NewManager(log)
+	s := &Server{Store: st, Wake: mgr, Failures: ratelimit.NewFailures(), Version: "test", Log: log}
+	mux := http.NewServeMux()
+	s.Register(mux)
+	ts := httptest.NewServer(mux)
+	t.Cleanup(ts.Close)
+
+	step := totp.Step(time.Now(), info.Params.Period)
+	code, err := totp.Generate(info.Secret, info.Params, step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]string{"kid": info.KID, "code": code})
+	resp, err := http.Post(ts.URL+"/api/v1/wake", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var wakeRes map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&wakeRes)
+	ticket := wakeRes["ticket"].(string)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/v1/wake/ws?ticket=" + ticket
+	conn, _, err := websocket.Dial(ctx, wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+
+	// Wait until at least 1 probe attempt has completed.
+	for {
+		var status wake.Status
+		if err := wsjson.Read(ctx, conn, &status); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(status.Message, "lần thử") {
+			t.Fatalf("wake message should not contain attempt count: %q", status.Message)
+		}
+		if status.Attempts >= 1 {
+			break
+		}
+	}
+}

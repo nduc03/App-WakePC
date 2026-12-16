@@ -33,6 +33,7 @@ class ApiException(
     message: String,
     val retryAfterSec: Int? = null,
     val ticket: String? = null,
+    val timeoutSec: Int? = null,
 ) : Exception(message)
 
 data class WakeStarted(
@@ -49,6 +50,16 @@ data class WakeStarted(
 data class ServerClock(val serverTime: Long, val clockOffsetMs: Long?)
 
 data class CheckResult(val offsetSteps: Int, val serverTime: Long, val target: String, val clockOffsetMs: Long?)
+
+/** GET /api/v1/status — probes the target once to report whether it is already on. */
+data class TargetStatusResponse(
+    val online: Boolean,
+    val via: String,
+    val target: String,
+    val wakeActive: Boolean,
+    val serverTime: Long,
+    val clockOffsetMs: Long?,
+)
 
 /** GET /api/v1/ratelimit — needs no code and is not counted as an attempt. */
 data class RateLimit(
@@ -150,6 +161,7 @@ class WakeApi(baseUrl: String, private val headers: List<Header>) {
                     message = json.optString("message", "HTTP ${resp.code}"),
                     retryAfterSec = json.optInt("retry_after", -1).takeIf { it >= 0 },
                     ticket = json.optString("ticket").takeIf { it.isNotEmpty() },
+                    timeoutSec = json.optInt("timeout_sec", -1).takeIf { it > 0 },
                 )
             }
             json
@@ -174,6 +186,19 @@ class WakeApi(baseUrl: String, private val headers: List<Header>) {
     suspend fun health(): ServerClock = execTimed(request("/api/v1/health").get().build()).let {
         ServerClock(it.json.optLong("server_time"), it.clockOffsetMs)
     }
+
+    suspend fun targetStatus(): TargetStatusResponse =
+        execTimed(request("/api/v1/status").get().build()).let { t ->
+            val it = t.json
+            TargetStatusResponse(
+                online = it.optBoolean("online"),
+                via = it.optString("via"),
+                target = it.optString("target"),
+                wakeActive = it.optBoolean("wake_active"),
+                serverTime = it.optLong("server_time"),
+                clockOffsetMs = t.clockOffsetMs,
+            )
+        }
 
     suspend fun rateLimit(): RateLimit = execTimed(request("/api/v1/ratelimit").get().build()).let { t ->
         val it = t.json

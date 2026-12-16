@@ -242,7 +242,7 @@ func (m *Manager) run(s *Session, cfg Config) {
 				cfg.Timeout.Round(time.Second)), "")
 			return
 		}
-		msg := fmt.Sprintf("Đang chờ %s phản hồi… (lần thử %d)", cfg.TargetName, attempts)
+		msg := fmt.Sprintf("Đang chờ %s phản hồi…", cfg.TargetName)
 		if err != nil {
 			consecutiveErr++
 			msg = "Lỗi kiểm tra trạng thái: " + err.Error()

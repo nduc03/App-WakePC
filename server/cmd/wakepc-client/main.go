@@ -2,7 +2,7 @@
 // testing the server end-to-end (including through Cloudflare Tunnel/Access):
 //
 //	wakepc-client -url https://wake.example.com -pair 'wakepc://pair?...' \
-//	    -H 'CF-Access-Client-Id: xxx' -H 'CF-Access-Client-Secret: yyy' health|ratelimit|check|wake
+//	    -H 'CF-Access-Client-Id: xxx' -H 'CF-Access-Client-Secret: yyy' health|status|ratelimit|check|wake
 package main
 
 import (
@@ -59,6 +59,8 @@ func run(cmd, base, pair string, hs headerList) error {
 	switch cmd {
 	case "health":
 		return do(http.MethodGet, base+"/api/v1/health", h, nil, nil)
+	case "status":
+		return do(http.MethodGet, base+"/api/v1/status", h, nil, nil)
 	case "ratelimit":
 		return do(http.MethodGet, base+"/api/v1/ratelimit", h, nil, nil)
 	}
@@ -85,7 +87,7 @@ func run(cmd, base, pair string, hs headerList) error {
 		}
 		return watch(base, res.WSPath, res.Ticket, time.Duration(res.TimeoutSec+15)*time.Second, h)
 	}
-	return fmt.Errorf("lệnh %q không hỗ trợ (health|ratelimit|check|wake)", cmd)
+	return fmt.Errorf("lệnh %q không hỗ trợ (health|status|ratelimit|check|wake)", cmd)
 }
 
 func do(method, u string, h http.Header, body []byte, out any) error {

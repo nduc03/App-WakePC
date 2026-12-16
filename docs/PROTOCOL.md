@@ -65,7 +65,7 @@ cùng kết quả):
 đổi `O→0`, `I→1`, `L→1`. So sánh constant-time.
 
 **Độ lệch đồng hồ**: server chấp nhận `step + k` với `|k| ≤ skew` (mặc định 1).
-Ngoài ra client **tự bù**: mỗi response có `server_time` (health, ratelimit, totp/check) cho phép đo
+Ngoài ra client **tự bù**: mỗi response có `server_time` (health, status, ratelimit, totp/check) cho phép đo
 `offset = server_time − (t_gửi + t_nhận)/2` (bỏ qua nếu round-trip > 3 s); client tạo mã với
 `now + offset`.
 
@@ -85,6 +85,13 @@ Không cần mã. Dùng để thử Base URL/headers.
 ```json
 {"ok": true, "version": "0.1.0", "server_time": 1765370000123}
 ```
+
+### `GET /api/v1/status`
+Không cần mã, **không** tính là một lần thử hay tiêu thụ cooldown. Server probe máy đích một lần (ICMP + TCP theo cấu hình `probe`) để báo máy đang bật hay tắt. Client dùng kết quả này để quyết định trạng thái nút nguồn (khoá nút khi máy đã bật).
+```json
+{"ok": true, "online": true, "via": "icmp", "target": "DucpnPC", "wake_active": false, "server_time": 1765370000123}
+```
+Khi máy đang tắt, `"online": false` và không có trường `"via"`. Trả về `503` (`not_configured`) nếu server chưa cấu hình máy đích, `500` (`probe_failed`) nếu mọi phương pháp probe đều lỗi.
 
 ### `GET /api/v1/ratelimit`
 Không cần mã, **không** tính là một lần thử. Trả về cả hai giới hạn: cooldown
@@ -128,7 +135,7 @@ packet + ghi `last_used_step` + `last_wake_at` (một transaction).
 | 401  | `invalid_code`      | Sai mã hoặc lệch giờ → gợi ý chạy "Kiểm tra đồng bộ".           |
 | 401  | `code_reused`       | Mã của bước thời gian này đã dùng → đợi chu kỳ sau.             |
 | 410  | `unknown_key`       | `kid` không còn trên server (đã reset) → ghép cặp lại.          |
-| 429  | `cooldown`          | Chưa hết 60 s. Có `retry_after` (giây) + header `Retry-After`; nếu phiên đang chạy có thêm `ticket` để theo dõi tiếp. |
+| 429  | `cooldown`          | Chưa hết 60 s. Có `retry_after` (giây) + header `Retry-After`; nếu phiên đang chạy có thêm `ticket`, `wake_id`, `timeout_sec` để theo dõi tiếp. |
 | 429  | `too_many_failures` | Sai mã quá nhiều lần, bị khoá tạm. Có `retry_after`.           |
 | 503  | `not_configured`    | Server chưa có máy đích/token.                                  |
 | 500  | `wol_failed`        | Gửi magic packet thất bại.                                      |

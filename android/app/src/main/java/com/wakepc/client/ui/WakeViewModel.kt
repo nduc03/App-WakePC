@@ -36,6 +36,13 @@ sealed interface Phase {
     data class Failed(val message: String, val needsRepair: Boolean = false) : Phase
 }
 
+sealed interface TargetStatus {
+    data object Unknown : TargetStatus
+    data object Checking : TargetStatus
+    data class Online(val via: String = "") : TargetStatus
+    data object Offline : TargetStatus
+}
+
 data class UiState(
     val paired: PairedKey? = null,
     val baseUrl: String = "",
@@ -44,10 +51,14 @@ data class UiState(
     val cooldownLeftSec: Int = 0,
     /** The countdown is a wrong-code lockout rather than the wake cooldown. */
     val lockedOut: Boolean = false,
+    val targetStatus: TargetStatus = TargetStatus.Unknown,
+    val statusCheckFailed: Boolean = false,
 ) {
     val insecure get() = baseUrl.startsWith("http://", ignoreCase = true)
     val busy get() = phase is Phase.Sending || phase is Phase.Waiting
-    val canWake get() = paired != null && baseUrl.isNotBlank() && !busy && cooldownLeftSec <= 0
+    val targetOnline get() = targetStatus is TargetStatus.Online
+    val checkingTarget get() = targetStatus is TargetStatus.Checking
+    val canWake get() = paired != null && baseUrl.isNotBlank() && !busy && !checkingTarget && !targetOnline && cooldownLeftSec <= 0
 }
 
 class WakeViewModel(app: Application) : AndroidViewModel(app) {
@@ -56,14 +67,39 @@ class WakeViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var cooldownJob: Job? = null
-    private var wakeJob: Job? = null
+    private var sendJob: Job? = null
+    private var watchJob: Job? = null
     private var rateLimitJob: Job? = null
+    private var targetStatusJob: Job? = null
+    private var inForeground = true
 
     init {
         reload()
         startCooldownTicker()
-        resumeActiveWake()
+        if (!resumeActiveWake()) {
+            syncRateLimit()
+            checkTargetStatus()
+        }
+    }
+
+    fun onAppStart() {
+        inForeground = true
+        startCooldownTicker()
+        if (resumeActiveWake()) return
         syncRateLimit()
+        checkTargetStatus()
+    }
+
+    fun onAppStop() {
+        inForeground = false
+        // Pause live WebSocket/HTTP watching while backgrounded so Android's
+        // background network restrictions do not kill or degrade the session.
+        // prefs.activeWake stays persisted so onAppStart() (or a cold restart)
+        // reconnects immediately and picks up the server's live elapsed time.
+        if (prefs.activeWake != null && _state.value.phase is Phase.Waiting) {
+            watchJob?.cancel()
+            watchJob = null
+        }
     }
 
     fun reload() {
@@ -92,8 +128,9 @@ class WakeViewModel(app: Application) : AndroidViewModel(app) {
             info.baseUrl?.takeUnless { isPlaceholderUrl(it) }?.let { prefs.baseUrl = it }
             prefs.cameraDenials = 0
             reload()
-            _state.update { it.copy(phase = Phase.Idle) }
+            _state.update { it.copy(phase = Phase.Idle, targetStatus = TargetStatus.Unknown, statusCheckFailed = false) }
             syncRateLimit()
+            checkTargetStatus(force = true)
             null
         } catch (e: Exception) {
             "Không lưu được token vào Keystore: ${e.message}"
@@ -101,8 +138,12 @@ class WakeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun unpair() {
+        watchJob?.cancel()
+        watchJob = null
+        prefs.activeWake = null
         TotpKeyStore.delete()
         prefs.pairedKey = null
+        _state.update { it.copy(phase = Phase.Idle, targetStatus = TargetStatus.Unknown, statusCheckFailed = false) }
         reload()
     }
 
@@ -131,6 +172,7 @@ class WakeViewModel(app: Application) : AndroidViewModel(app) {
         prefs.headers = headers.filter { it.name.isNotBlank() }
         reload()
         syncRateLimit()
+        checkTargetStatus(force = true)
         return null
     }
 
@@ -158,15 +200,68 @@ class WakeViewModel(app: Application) : AndroidViewModel(app) {
         val drift = clock.clockOffsetMs ?: (clock.serverTime - System.currentTimeMillis())
         val rl = a.rateLimit()
         applyRateLimit(rl)
+        val target = runCatching { a.targetStatus() }.getOrNull()
+        if (target != null) {
+            recordClock(target.clockOffsetMs)
+            if (!_state.value.busy) {
+                _state.update {
+                    it.copy(
+                        targetStatus = if (target.online) TargetStatus.Online(target.via) else TargetStatus.Offline,
+                        statusCheckFailed = false,
+                    )
+                }
+            }
+        }
         buildString {
             append("Kết nối OK. ${describeDrift(drift)}\n")
             if (rl.cooldownRetryAfterSec > 0) append("Còn ${rl.cooldownRetryAfterSec}s mới bật lại được")
             else append("Sẵn sàng bật (giới hạn 1 lần / ${rl.cooldownLimitSec}s)")
             append(" · sai mã ${rl.failures}/${rl.maxFailures}")
             if (rl.blocked) append(" — đang bị khoá ${rl.blockedRetryAfterSec}s")
+            if (target != null) {
+                append("\n")
+                if (target.online) {
+                    append("Trạng thái máy: đang bật")
+                    if (target.via.isNotBlank()) append(" (${target.via})")
+                } else {
+                    append("Trạng thái máy: đang tắt")
+                }
+            }
         }
     } catch (e: Exception) {
         "Lỗi: ${describe(e)}"
+    }
+
+    /**
+     * Probes the target via GET /api/v1/status so the home screen knows whether
+     * the PC is already on and can style/disable the wake button accordingly.
+     */
+    fun checkTargetStatus(force: Boolean = false) {
+        if (prefs.baseUrl.isBlank() || _state.value.busy) return
+        if (!force && targetStatusJob?.isActive == true) return
+        targetStatusJob?.cancel()
+        targetStatusJob = viewModelScope.launch {
+            _state.update { it.copy(targetStatus = TargetStatus.Checking, statusCheckFailed = false) }
+            val res = try {
+                api().targetStatus()
+            } catch (e: Exception) {
+                _state.update {
+                    if (it.targetStatus is TargetStatus.Checking) {
+                        it.copy(targetStatus = TargetStatus.Unknown, statusCheckFailed = true)
+                    } else it
+                }
+                return@launch
+            }
+            recordClock(res.clockOffsetMs)
+            if (!_state.value.busy) {
+                _state.update {
+                    it.copy(
+                        targetStatus = if (res.online) TargetStatus.Online(res.via) else TargetStatus.Offline,
+                        statusCheckFailed = false,
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -214,22 +309,22 @@ class WakeViewModel(app: Application) : AndroidViewModel(app) {
     fun startWake(code: String) {
         val key = prefs.pairedKey ?: return
         if (_state.value.busy) return
-        wakeJob = viewModelScope.launch {
+        targetStatusJob?.cancel()
+        sendJob = viewModelScope.launch {
             _state.update { it.copy(phase = Phase.Sending) }
             try {
                 val started = api().wake(key.kid, code)
                 setCooldown(started.cooldownSec * 1000L)
                 val deadline = System.currentTimeMillis() + (started.timeoutSec + 15) * 1000L
-                prefs.activeWake = ActiveWake(started.ticket, started.wsPath, started.statusPath, deadline)
-                watch(started.ticket, started.wsPath, started.statusPath, deadline)
+                beginWatch(ActiveWake(started.ticket, started.wsPath, started.statusPath, deadline))
             } catch (e: ApiException) {
                 when (e.code) {
                     "cooldown" -> {
                         setCooldown((e.retryAfterSec ?: 60) * 1000L)
                         if (e.ticket != null) {
                             // Somebody already woke it; follow that session.
-                            val deadline = System.currentTimeMillis() + 200_000L
-                            watch(e.ticket, "/api/v1/wake/ws", "/api/v1/wake/status", deadline)
+                            val deadline = System.currentTimeMillis() + ((e.timeoutSec ?: 180) + 15) * 1000L
+                            beginWatch(ActiveWake(e.ticket, "/api/v1/wake/ws", "/api/v1/wake/status", deadline))
                         } else {
                             fail(e.message ?: "Đang trong thời gian chờ")
                         }
@@ -248,6 +343,16 @@ class WakeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun beginWatch(active: ActiveWake) {
+        prefs.activeWake = active
+        if (!inForeground) {
+            _state.update { it.copy(phase = Phase.Waiting(null)) }
+            return
+        }
+        watchJob?.cancel()
+        watchJob = viewModelScope.launch { watch(active.ticket, active.wsPath, active.statusPath, active.deadline) }
+    }
+
     fun authFailed(message: String, needsRepair: Boolean = false) {
         if (needsRepair) fail(message, true) else _state.update { it.copy(phase = Phase.Failed(message)) }
     }
@@ -256,24 +361,38 @@ class WakeViewModel(app: Application) : AndroidViewModel(app) {
         if (!_state.value.busy) _state.update { it.copy(phase = Phase.Idle) }
     }
 
-    private fun resumeActiveWake() {
-        val a = prefs.activeWake ?: return
+    private fun resumeActiveWake(): Boolean {
+        if (_state.value.phase is Phase.Sending) return true
+        val a = prefs.activeWake ?: return false
         if (System.currentTimeMillis() > a.deadline || prefs.baseUrl.isBlank()) {
             prefs.activeWake = null
-            return
+            if (_state.value.phase is Phase.Waiting) {
+                _state.update { it.copy(phase = Phase.Idle) }
+            }
+            return false
         }
-        wakeJob = viewModelScope.launch { watch(a.ticket, a.wsPath, a.statusPath, a.deadline) }
+        if (watchJob?.isActive == true) return true
+        watchJob = viewModelScope.launch { watch(a.ticket, a.wsPath, a.statusPath, a.deadline) }
+        return true
     }
 
     private suspend fun watch(ticket: String, wsPath: String, statusPath: String, deadline: Long) {
         _state.update { it.copy(phase = Phase.Waiting(null)) }
+        var succeeded = false
         try {
             withTimeout((deadline - System.currentTimeMillis()).coerceAtLeast(1_000L)) {
                 api().watch(ticket, wsPath, statusPath).collect { st ->
                     when (st.state) {
                         "waking" -> _state.update { it.copy(phase = Phase.Waiting(st)) }
                         "online" -> {
-                            _state.update { it.copy(phase = Phase.Success(st.message.ifBlank { "Máy đã bật" }, st.via)) }
+                            succeeded = true
+                            _state.update {
+                                it.copy(
+                                    phase = Phase.Success(st.message.ifBlank { "Máy đã bật" }, st.via),
+                                    targetStatus = TargetStatus.Online(st.via),
+                                    statusCheckFailed = false,
+                                )
+                            }
                         }
                         "timeout" -> fail(st.message.ifBlank { "Hết thời gian chờ máy phản hồi" })
                         else -> fail(st.message.ifBlank { "Lỗi khi kiểm tra trạng thái" })
@@ -288,12 +407,16 @@ class WakeViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: IOException) {
             fail("Mất kết nối: ${e.message}")
         }
-        // Reached only when the watch really ended (not when the ViewModel was
-        // cleared), so an app restart can still resume an unfinished wake.
+        // Reached only when the watch really ended (not when cancelled by
+        // onAppStop() or ViewModel.onCleared()), so returning to the app or
+        // restarting it can still resume an unfinished wake.
         prefs.activeWake = null
-        if (_state.value.phase is Phase.Success) {
+        if (succeeded) {
             delay(6_000) // show the success state, then back to the button
             _state.update { if (it.phase is Phase.Success) it.copy(phase = Phase.Idle) else it }
+        } else {
+            syncRateLimit()
+            checkTargetStatus(force = true)
         }
     }
 

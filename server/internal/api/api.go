@@ -29,11 +29,12 @@ type Server struct {
 	Store          *store.Store
 	Wake           *wake.Manager
 	Failures       *ratelimit.Failures
-	ClientIPHeader string // e.g. CF-Connecting-IP when behind Cloudflare
-	BasePath       string // optional URL path prefix when behind a proxy that keeps it (e.g. "/wake")
-	Version        string
-	Log            *slog.Logger
-	Now            func() time.Time
+	ClientIPHeader     string // e.g. CF-Connecting-IP when behind Cloudflare
+	BasePath           string // optional URL path prefix when behind a proxy that keeps it (e.g. "/wake")
+	Version            string
+	Log                *slog.Logger
+	Now                func() time.Time
+	StatusProbeTimeout time.Duration // timeout for GET /api/v1/status (default 1.5s)
 }
 
 func (s *Server) now() time.Time {
@@ -47,6 +48,7 @@ func (s *Server) now() time.Time {
 func (s *Server) Register(mux *http.ServeMux) {
 	p, _ := app.NormalizeBasePath(s.BasePath)
 	mux.HandleFunc("GET "+p+"/api/v1/health", s.health)
+	mux.HandleFunc("GET "+p+"/api/v1/status", s.targetStatus)
 	mux.HandleFunc("GET "+p+"/api/v1/ratelimit", s.rateLimit)
 	mux.HandleFunc("POST "+p+"/api/v1/totp/check", s.check)
 	mux.HandleFunc("POST "+p+"/api/v1/wake", s.wake)
@@ -143,6 +145,47 @@ func (s *Server) authenticate(r *http.Request) (*authResult, *apiError) {
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "version": s.Version, "server_time": s.now().UnixMilli()})
+}
+
+// targetStatus probes the target once to report whether it is already on
+// (no code needed, not counted as a wake or auth attempt).
+func (s *Server) targetStatus(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	target, err := s.Store.Target(ctx)
+	if err != nil {
+		writeErr(w, &apiError{status: 500, code: "internal", message: "Lỗi đọc cấu hình máy đích"})
+		return
+	}
+	if target == nil {
+		writeErr(w, &apiError{status: 503, code: "not_configured", message: "Server chưa cấu hình máy đích"})
+		return
+	}
+	prober, err := probe.New(target.Probe)
+	if err != nil {
+		writeErr(w, &apiError{status: 500, code: "internal", message: err.Error()})
+		return
+	}
+	timeout := s.StatusProbeTimeout
+	if timeout <= 0 {
+		timeout = 1500 * time.Millisecond
+	}
+	up, via, err := prober.Probe(ctx, target.IP, timeout)
+	if err != nil {
+		s.Log.Warn("status probe error", "err", err)
+		writeErr(w, &apiError{status: 500, code: "probe_failed", message: "Lỗi kiểm tra trạng thái: " + err.Error()})
+		return
+	}
+	res := map[string]any{
+		"ok":          true,
+		"online":      up,
+		"target":      target.Name,
+		"wake_active": s.Wake.Active() != nil,
+		"server_time": s.now().UnixMilli(),
+	}
+	if up && via != "" {
+		res["via"] = via
+	}
+	writeJSON(w, 200, res)
 }
 
 // rateLimit reports both limits without needing a code (and without
@@ -246,6 +289,7 @@ func (s *Server) wake(w http.ResponseWriter, r *http.Request) {
 		if act := s.Wake.Active(); act != nil {
 			extra["ticket"] = act.Ticket
 			extra["wake_id"] = act.ID
+			extra["timeout_sec"] = a.set.WakeTimeoutSec
 		}
 		writeErr(w, &apiError{status: 429, code: "cooldown",
 			message: "Vừa bật máy xong, đợi hết thời gian chờ", extra: extra})

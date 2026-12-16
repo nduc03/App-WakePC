@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,8 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import com.wakepc.client.R
 import com.wakepc.client.security.AuthCancelledException
 import com.wakepc.client.security.KeyInvalidatedException
@@ -76,8 +75,10 @@ fun HomeScreen(
     val key = state.paired ?: return
     val target = key.targetName
 
-    // Refresh cooldown / lockout from the server whenever the app comes back.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.syncRateLimit() }
+    fun refreshStatus() {
+        vm.syncRateLimit()
+        vm.checkTargetStatus(force = true)
+    }
 
     fun press() {
         if (!state.canWake) return
@@ -103,6 +104,12 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = ::refreshStatus,
+                        enabled = !state.busy && !state.checkingTarget && state.baseUrl.isNotBlank(),
+                    ) {
+                        Icon(Icons.Filled.Refresh, "Kiểm tra trạng thái máy")
+                    }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Cài đặt") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
@@ -128,7 +135,14 @@ fun HomeScreen(
             ) {
                 PowerButton(state = state, onClick = ::press)
                 Spacer(Modifier.height(36.dp))
-                StatusArea(state, target, onOpenSettings, onRepair, onDismiss = vm::dismissResult)
+                StatusArea(
+                    state = state,
+                    target = target,
+                    onOpenSettings = onOpenSettings,
+                    onRepair = onRepair,
+                    onDismiss = vm::dismissResult,
+                    onRefresh = ::refreshStatus,
+                )
             }
         }
     }
@@ -138,9 +152,12 @@ fun HomeScreen(
 private fun PowerButton(state: UiState, onClick: () -> Unit) {
     val phase = state.phase
     val enabled = state.canWake
+    val online = phase is Phase.Idle && state.targetOnline
+    val checking = phase is Phase.Idle && state.checkingTarget
     val bg by animateColorAsState(
         when {
             phase is Phase.Success -> Accent
+            online -> Accent.copy(alpha = 0.14f)
             phase is Phase.Failed && enabled -> Panel
             enabled -> Accent
             else -> Panel
@@ -148,9 +165,20 @@ private fun PowerButton(state: UiState, onClick: () -> Unit) {
     )
     val fg = when {
         phase is Phase.Success -> AccentInk
+        online -> Accent
         enabled && phase !is Phase.Failed -> AccentInk
         enabled -> Accent
         else -> Muted
+    }
+    val border = when {
+        online -> androidx.compose.foundation.BorderStroke(2.dp, Accent)
+        bg == Panel -> androidx.compose.foundation.BorderStroke(2.dp, Line)
+        else -> null
+    }
+    val description = when {
+        online -> "Máy đang bật"
+        checking -> "Đang kiểm tra trạng thái máy"
+        else -> "Bật máy"
     }
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(240.dp)) {
         if (phase is Phase.Waiting || phase is Phase.Sending) {
@@ -162,18 +190,20 @@ private fun PowerButton(state: UiState, onClick: () -> Unit) {
                 )
             }
             CircularProgressIndicator(modifier = Modifier.size(214.dp), strokeWidth = 3.dp, color = Accent.copy(alpha = .5f))
+        } else if (checking) {
+            CircularProgressIndicator(modifier = Modifier.size(214.dp), strokeWidth = 3.dp, color = Accent.copy(alpha = .5f))
         }
         Surface(
             onClick = onClick,
             enabled = enabled,
             shape = CircleShape,
             color = bg,
-            border = if (bg == Panel) androidx.compose.foundation.BorderStroke(2.dp, Line) else null,
-            modifier = Modifier.size(196.dp).semantics { contentDescription = "Bật máy" },
+            border = border,
+            modifier = Modifier.size(196.dp).semantics { contentDescription = description },
             shadowElevation = if (enabled) 8.dp else 0.dp,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (phase is Phase.Success) {
+                if (phase is Phase.Success || online) {
                     Icon(Icons.Filled.Check, null, tint = fg, modifier = Modifier.size(96.dp))
                 } else {
                     Icon(painterResource(R.drawable.ic_power), null, tint = fg, modifier = Modifier.size(88.dp))
@@ -190,6 +220,7 @@ private fun StatusArea(
     onOpenSettings: () -> Unit,
     onRepair: () -> Unit,
     onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         when (val p = state.phase) {
@@ -203,13 +234,25 @@ private fun StatusArea(
                     Headline("Tạm khoá do sai mã nhiều lần", color = Warn)
                     Sub("Thử lại sau ${state.cooldownLeftSec}s")
                 }
+                state.checkingTarget -> {
+                    Headline("Đang kiểm tra trạng thái $target…")
+                }
+                state.targetStatus is TargetStatus.Online -> {
+                    Headline("$target đang bật", color = Accent)
+                    if (state.targetStatus.via.isNotBlank()) Sub("Phản hồi qua ${state.targetStatus.via}")
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(onClick = onRefresh) { Text("Kiểm tra lại") }
+                }
                 state.cooldownLeftSec > 0 -> {
                     Headline("Vừa gửi lệnh bật")
                     Sub("Có thể bật lại sau ${state.cooldownLeftSec}s")
                 }
                 else -> {
                     Headline("Chạm để bật $target")
-                    Sub("Cần xác thực vân tay hoặc mã PIN")
+                    Sub(
+                        if (state.statusCheckFailed) "Không kiểm tra được trạng thái máy · cần xác thực vân tay hoặc mã PIN"
+                        else "Cần xác thực vân tay hoặc mã PIN",
+                    )
                 }
             }
 
@@ -221,7 +264,7 @@ private fun StatusArea(
                 val st = p.status
                 Headline(st?.message ?: "Đang kết nối để theo dõi…")
                 if (st != null) {
-                    Sub("${st.elapsedMs / 1000}s / ${st.timeoutMs / 1000}s · lần thử ${st.attempts}")
+                    Sub("${st.elapsedMs / 1000}s / ${st.timeoutMs / 1000}s")
                 }
             }
 
