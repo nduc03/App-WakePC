@@ -1,4 +1,4 @@
-package com.wakepc.client.ui
+package com.ducpn.wakepc.ui
 
 import android.util.Log
 import androidx.camera.core.CameraSelector

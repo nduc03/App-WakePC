@@ -1,4 +1,4 @@
-package com.wakepc.client.ui
+package com.ducpn.wakepc.ui
 
 import android.Manifest
 import android.content.ClipboardManager
@@ -69,14 +69,14 @@ import androidx.core.content.getSystemService
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.wakepc.client.R
-import com.wakepc.client.totp.Pairing
-import com.wakepc.client.ui.theme.Accent
-import com.wakepc.client.ui.theme.Danger
-import com.wakepc.client.ui.theme.Line
-import com.wakepc.client.ui.theme.Muted
-import com.wakepc.client.ui.theme.Panel
-import com.wakepc.client.ui.theme.Warn
+import com.ducpn.wakepc.R
+import com.ducpn.wakepc.totp.Pairing
+import com.ducpn.wakepc.ui.theme.Accent
+import com.ducpn.wakepc.ui.theme.Danger
+import com.ducpn.wakepc.ui.theme.Line
+import com.ducpn.wakepc.ui.theme.Muted
+import com.ducpn.wakepc.ui.theme.Panel
+import com.ducpn.wakepc.ui.theme.Warn
 
 private enum class PairMode { Choice, Scan, Manual }
 

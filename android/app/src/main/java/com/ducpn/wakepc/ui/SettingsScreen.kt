@@ -1,4 +1,4 @@
-package com.wakepc.client.ui
+package com.ducpn.wakepc.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -52,15 +52,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import com.wakepc.client.BuildConfigInfo
-import com.wakepc.client.data.Header
-import com.wakepc.client.security.AuthCancelledException
-import com.wakepc.client.security.KeyInvalidatedException
-import com.wakepc.client.security.authorizeCode
-import com.wakepc.client.ui.theme.Danger
-import com.wakepc.client.ui.theme.Muted
-import com.wakepc.client.ui.theme.Panel
-import com.wakepc.client.ui.theme.Warn
+import com.ducpn.wakepc.BuildConfigInfo
+import com.ducpn.wakepc.data.Header
+import com.ducpn.wakepc.security.AuthCancelledException
+import com.ducpn.wakepc.security.KeyInvalidatedException
+import com.ducpn.wakepc.security.authorizeCode
+import com.ducpn.wakepc.ui.theme.Danger
+import com.ducpn.wakepc.ui.theme.Muted
+import com.ducpn.wakepc.ui.theme.Panel
+import com.ducpn.wakepc.ui.theme.Warn
 import kotlinx.coroutines.launch
 
 private class HeaderRow(name: String, value: String) {

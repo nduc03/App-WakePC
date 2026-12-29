@@ -1,4 +1,4 @@
-package com.wakepc.client.security
+package com.ducpn.wakepc.security
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties

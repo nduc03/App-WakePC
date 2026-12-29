@@ -14,18 +14,18 @@ val keystoreProps = Properties().apply {
 val hasReleaseKey = keystoreProps.getProperty("storeFile")?.let { rootProject.file(it).isFile } == true
 
 android {
-    namespace = "com.wakepc.client"
+    namespace = "com.ducpn.wakepc"
     // Latest AndroidX (Compose 1.13, material3 1.5) requires compiling against 37.1.
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
-        applicationId = "com.wakepc.client"
+        applicationId = "com.ducpn.wakepc"
         minSdk = 31 // Android 12
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "1.0.0"
     }
 
     signingConfigs {

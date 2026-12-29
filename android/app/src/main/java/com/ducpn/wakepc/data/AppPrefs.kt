@@ -1,9 +1,9 @@
-package com.wakepc.client.data
+package com.ducpn.wakepc.data
 
 import android.content.Context
 import androidx.core.content.edit
-import com.wakepc.client.security.SecretBox
-import com.wakepc.client.totp.TotpParams
+import com.ducpn.wakepc.security.SecretBox
+import com.ducpn.wakepc.totp.TotpParams
 import org.json.JSONArray
 import org.json.JSONObject
 

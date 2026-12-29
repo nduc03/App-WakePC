@@ -1,4 +1,4 @@
-package com.wakepc.client.totp
+package com.ducpn.wakepc.totp
 
 import java.math.BigInteger
 import java.nio.ByteBuffer

@@ -1,4 +1,4 @@
-package com.wakepc.client.totp
+package com.ducpn.wakepc.totp
 
 import java.net.URI
 import java.net.URLDecoder

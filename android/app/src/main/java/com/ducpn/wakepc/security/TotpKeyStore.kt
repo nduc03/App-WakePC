@@ -1,8 +1,8 @@
-package com.wakepc.client.security
+package com.ducpn.wakepc.security
 
 import android.security.keystore.KeyProperties
 import android.security.keystore.KeyProtection
-import com.wakepc.client.totp.TotpParams
+import com.ducpn.wakepc.totp.TotpParams
 import java.security.KeyStore
 import javax.crypto.Mac
 import javax.crypto.SecretKey

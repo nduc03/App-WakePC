@@ -1,4 +1,4 @@
-package com.wakepc.client
+package com.ducpn.wakepc
 
 import android.graphics.Color
 import android.os.Bundle
@@ -6,8 +6,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
-import com.wakepc.client.ui.AppRoot
-import com.wakepc.client.ui.theme.WakeTheme
+import com.ducpn.wakepc.ui.AppRoot
+import com.ducpn.wakepc.ui.theme.WakeTheme
 
 /** FragmentActivity (not ComponentActivity) because BiometricPrompt needs it. */
 class MainActivity : FragmentActivity() {

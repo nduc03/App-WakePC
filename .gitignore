@@ -32,8 +32,10 @@ coverage.*
 *.apk
 *.aab
 *.ap_
+/android/keystore/
 *.keystore
 *.jks
+*.p12
 keystore.properties
 
 # ---------- Secrets / local env ----------

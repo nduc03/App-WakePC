@@ -1,4 +1,4 @@
-package com.wakepc.client.ui
+package com.ducpn.wakepc.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable

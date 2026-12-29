@@ -1,4 +1,4 @@
-package com.wakepc.client.ui.theme
+package com.ducpn.wakepc.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme

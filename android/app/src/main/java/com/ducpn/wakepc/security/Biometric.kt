@@ -1,4 +1,4 @@
-package com.wakepc.client.security
+package com.ducpn.wakepc.security
 
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.biometric.BiometricManager
@@ -7,8 +7,8 @@ import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import com.wakepc.client.totp.Totp
-import com.wakepc.client.totp.TotpParams
+import com.ducpn.wakepc.totp.Totp
+import com.ducpn.wakepc.totp.TotpParams
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException

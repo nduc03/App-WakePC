@@ -1,4 +1,4 @@
-package com.wakepc.client
+package com.ducpn.wakepc
 
 import android.content.Context
 

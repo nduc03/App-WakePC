@@ -1,4 +1,4 @@
-package com.wakepc.client.ui
+package com.ducpn.wakepc.ui
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

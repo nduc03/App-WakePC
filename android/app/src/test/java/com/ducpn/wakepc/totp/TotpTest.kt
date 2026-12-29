@@ -1,4 +1,4 @@
-package com.wakepc.client.totp
+package com.ducpn.wakepc.totp
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

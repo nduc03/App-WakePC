@@ -1,6 +1,6 @@
-package com.wakepc.client.net
+package com.ducpn.wakepc.net
 
-import com.wakepc.client.data.Header
+import com.ducpn.wakepc.data.Header
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay

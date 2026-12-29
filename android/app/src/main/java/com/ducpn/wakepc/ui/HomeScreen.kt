@@ -1,4 +1,4 @@
-package com.wakepc.client.ui
+package com.ducpn.wakepc.ui
 
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.animateColorAsState
@@ -43,17 +43,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import com.wakepc.client.R
-import com.wakepc.client.security.AuthCancelledException
-import com.wakepc.client.security.KeyInvalidatedException
-import com.wakepc.client.security.authorizeCode
-import com.wakepc.client.ui.theme.Accent
-import com.wakepc.client.ui.theme.AccentInk
-import com.wakepc.client.ui.theme.Danger
-import com.wakepc.client.ui.theme.Line
-import com.wakepc.client.ui.theme.Muted
-import com.wakepc.client.ui.theme.Panel
-import com.wakepc.client.ui.theme.Warn
+import com.ducpn.wakepc.R
+import com.ducpn.wakepc.security.AuthCancelledException
+import com.ducpn.wakepc.security.KeyInvalidatedException
+import com.ducpn.wakepc.security.authorizeCode
+import com.ducpn.wakepc.ui.theme.Accent
+import com.ducpn.wakepc.ui.theme.AccentInk
+import com.ducpn.wakepc.ui.theme.Danger
+import com.ducpn.wakepc.ui.theme.Line
+import com.ducpn.wakepc.ui.theme.Muted
+import com.ducpn.wakepc.ui.theme.Panel
+import com.ducpn.wakepc.ui.theme.Warn
 import kotlinx.coroutines.launch
 
 private val USER_CANCEL_CODES = setOf(
